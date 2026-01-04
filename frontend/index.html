@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>bAIlando</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand+SC&display=swap" rel="stylesheet">    
+    <style>
+        body {
+            font-family: 'Patrick Hand SC', cursive;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            text-align: center;
+            background-color: #faddf9;
+        }
+        h1 {
+            font-size: 60px;
+        }
+        p {
+            font-size: 22px;
+        }
+        .input-group {
+            margin-bottom: 23px;
+            font-family: 'Patrick Hand SC', cursive;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            font-size: 20px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-family: 'Patrick Hand SC', cursive;
+        }
+        button {
+            width: auto;
+            padding: 12px;
+            font-size: 20px;
+            background-color: #e35ac7;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Patrick Hand SC', cursive;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        button:hover:not(:disabled) {
+            background-color: #b3008c;
+        }
+        #loading {
+            display: none;
+            text-align: center;
+            margin: 20px 0;
+        }
+        #results {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f0f0f0;
+            border-radius: 5px;
+            display: none;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #e35ac7;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .error {
+            color: red;
+            padding: 10px;
+            background-color: #ffe6e6;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .success {
+            color: green;
+        }
+        #status-message {
+            margin-top: 10px;
+            font-style: italic;
+            color: #666;
+        }
+        ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+        ul li {
+            padding: 5px;
+            background-color: white;
+            margin: 5px 0;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <h1>🎵 bAIlando 🎵</h1>
+    <p>Want an original dance routine to your favorite song? Just enter your beats here and have your moves come to life!</p>
+    
+    <div class="input-group">
+        <input 
+            type="text" 
+            id="urlInput" 
+            placeholder="Enter YouTube URL (e.g., https://youtube.com/watch?v=...)"
+        >
+    </div>
+    
+    <button type="button" id="generateBtn">Generate Dance!</button>
+    
+    <div id="loading">
+        <div class="spinner"></div>
+        <p>Processing... This may take several minutes</p>
+        <p id="status-message"></p>
+    </div>
+    
+    <div id="results"></div>
+
+    <script>
+        const API_URL = 'http://localhost:8880';
+        
+        // Prevent any form-like behavior
+        document.getElementById('generateBtn').addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            generateMotion();
+            return false;
+        });
+        
+        document.getElementById('urlInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                generateMotion();
+                return false;
+            }
+        });
+        
+        async function generateMotion() {
+            console.log('=== generateMotion called ===');
+            
+            const url = document.getElementById('urlInput').value;
+            const loading = document.getElementById('loading');
+            const results = document.getElementById('results');
+            const button = document.getElementById('generateBtn');
+            const statusMsg = document.getElementById('status-message');
+            
+            if (!url) {
+                alert('Please enter a URL');
+                return;
+            }
+            
+            console.log('Input URL:', url);
+            
+            // Reset UI
+            results.style.display = 'none';
+            results.innerHTML = '';
+            loading.style.display = 'block';
+            button.disabled = true;
+            statusMsg.textContent = 'Starting task...';
+            
+            try {
+                console.log('Sending request to backend...');
+                const response = await fetch(`${API_URL}/generate-motion`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        urls: [url]
+                    })
+                });
+                
+                console.log('Response received:', response.status);
+                
+                if (!response.ok) {
+                    throw new Error(`Server error: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                console.log('Task created:', data);
+                
+                const taskId = data.task_id;
+                statusMsg.textContent = `Task ID: ${taskId} - Checking status...`;
+                
+                // Poll for status
+                await pollStatus(taskId);
+                
+            } catch (error) {
+                console.error('Error in generateMotion:', error);
+                loading.style.display = 'none';
+                results.style.display = 'block';
+                results.innerHTML = `<div class="error"> Error: ${error.message}</div>`;
+                button.disabled = false;
+            }
+        }
+        
+        async function pollStatus(taskId) {
+            console.log('=== pollStatus called for:', taskId, '===');
+            
+            const loading = document.getElementById('loading');
+            const results = document.getElementById('results');
+            const statusMsg = document.getElementById('status-message');
+            const button = document.getElementById('generateBtn');
+            
+            let pollCount = 0;
+            
+            while (true) {
+                try {
+                    pollCount++;
+                    console.log(`Poll #${pollCount} for task ${taskId}`);
+                    
+                    const response = await fetch(`${API_URL}/status/${taskId}`);
+                    const data = await response.json();
+                    
+                    console.log('Status response:', data);
+                    
+                    statusMsg.textContent = `Status: ${data.status} - ${data.message}`;
+                    
+                    if (data.status === 'completed') {
+                        console.log('Task completed! Getting results...');
+                        await getResults(taskId);
+                        button.disabled = false;
+                        break;
+                    } else if (data.status === 'failed') {
+                        console.error('Task failed:', data.message);
+                        loading.style.display = 'none';
+                        results.style.display = 'block';
+                        results.innerHTML = `<div class="error"> Task failed: ${data.message}</div>`;
+                        button.disabled = false;
+                        break;
+                    }
+                    
+                    console.log('Still processing, waiting 3 seconds...');
+                    await new Promise(resolve => setTimeout(resolve, 3000));
+                    
+                } catch (error) {
+                    console.error('Polling error:', error);
+                    loading.style.display = 'none';
+                    results.style.display = 'block';
+                    results.innerHTML = `<div class="error"> Error checking status: ${error.message}</div>`;
+                    button.disabled = false;
+                    break;
+                }
+            }
+        }
+
+        async function getResults(taskId) {
+    console.log('=== getResults called for:', taskId, '===');
+    
+    const loading = document.getElementById('loading');
+    const results = document.getElementById('results');
+    
+    try {
+        console.log('Fetching results...');
+        const response = await fetch(`${API_URL}/results/${taskId}`);
+        
+        console.log('Results response status:', response.status);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        console.log('Results data:', data);
+        
+        // Build HTML for results
+        let html = '<h3 class="success">Dance Generated Successfully!</h3>';
+        
+        // Videos - with actual video player
+        if (data.video_files && data.video_files.length > 0) {
+            html += '<p><strong>🎥 Generated Dance Video:</strong></p>';
+            data.video_files.forEach(file => {
+                const videoUrl = `${API_URL}/download/${taskId}/${file}`;
+                html += `
+                    <video controls width="100%" style="margin: 10px 0; border-radius: 8px;">
+                        <source src="${videoUrl}" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                    <p style="font-size: 12px; color: #666;">📁 ${file}</p>
+                `;
+            });
+        }
+        
+        // Motion files
+        if (data.motion_files && data.motion_files.length > 0) {
+            html += '<p><strong>Motion Data Files:</strong></p><ul>';
+            data.motion_files.forEach(file => {
+                const downloadUrl = `${API_URL}/download/${taskId}/SMPL-to-FBX/motions/${file}`;
+                html += `<li>📄 <a href="${downloadUrl}" download>${file}</a></li>`;
+            });
+            html += '</ul>';
+        }
+        
+        console.log('Updating UI with results...');
+        loading.style.display = 'none';
+        results.style.display = 'block';
+        results.innerHTML = html;
+        
+        console.log('=== Results displayed successfully! ===');
+        
+    } catch (error) {
+        console.error('Error in getResults:', error);
+        loading.style.display = 'none';
+        results.style.display = 'block';
+        results.innerHTML = `<div class="error"> Error getting results: ${error.message}</div>`;
+    }
+}
+        
+        // Log when page loads
+        console.log('Page loaded and ready!');
+    </script>
+</body>
+</html>
